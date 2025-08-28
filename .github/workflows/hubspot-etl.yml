@@ -1,0 +1,49 @@
+name: HubSpot ETL every 2 hours
+on:
+  schedule:
+    - cron: "0 */2 * * *"
+  workflow_dispatch:
+
+jobs:
+  run-etl:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install deps
+        run: |
+          python -m pip install --upgrade pip
+          pip install requests pandas google-api-python-client google-auth google-auth-oauthlib tqdm
+
+      - name: Write service account key
+        run: |
+          echo "${{ secrets.GOOGLE_SERVICE_ACCOUNT_JSON }}" > service_account.json
+
+      - name: Run ETL with append mode
+        env:
+          HUBSPOT_TOKEN: ${{ secrets.HUBSPOT_TOKEN }}
+          SPREADSHEET_ID: ${{ secrets.SPREADSHEET_ID }}
+        run: |
+          python hubspot_loader.py \
+            --token "$HUBSPOT_TOKEN" \
+            --property user_status \
+            --rate-limit 12 \
+            --max-workers 2 \
+            --spreadsheet-id "$SPREADSHEET_ID" \
+            --service-account "service_account.json" \
+            --mode append \
+            --incremental \
+            --output "hubspot_user_status_backlog_$(date +%Y%m%d_%H%M%S).csv"
+
+      - name: Upload CSV artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: hubspot-data-${{ github.run_id }}
+          path: hubspot_user_status_backlog_*.csv
+          retention-days: 7 
